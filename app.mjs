@@ -1,4 +1,4 @@
-import {agents,fixture,dollars,totals,decide,filterRuns,budgetPercent} from './engine.mjs';
+import {agents,fixture,dollars,totals,decide,filterRuns,budgetPercent,parseRunLog,MAX_IMPORT_BYTES} from './engine.mjs';
 const $=s=>document.querySelector(s);
 const views={Overview:'◫',Agents:'◇',Runs:'≡',Approvals:'◎',Budgets:'▥',Board:'▦',Chat:'✧'};
 const colors={Mint:'#42efb0',Violet:'#a892ff',Amber:'#f5c87a',Ice:'#64c9fb'};
@@ -7,7 +7,7 @@ const read=(key,fallback)=>{try{return JSON.parse(localStorage.getItem(key))??fa
 const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}catch{}};
 let runs=fixture.map(r=>({...r}));
 for(const [id,status] of Object.entries(read('relay-decisions',{}))) runs=decide(runs,id,status);
-let accent=read('relay-accent','Mint'),cap=read('relay-cap',2000),query='',selected='all',reply='';
+let accent=read('relay-accent','Mint'),cap=read('relay-cap',2000),query='',selected='all',reply='',imported=false,logMessage='';
 const card=(html)=>'<article class="card">'+html+'</article>';
 const ring=(n)=>'<div class="ring" style="--fill:'+Math.min(Math.max(n,0),100)+'%"><b>'+n+'%</b></div>';
 const chart='<svg class="chart" viewBox="0 0 400 130" preserveAspectRatio="none" role="img" aria-label="Illustrative sample activity curve"><defs><linearGradient id="fade" x2="0" y2="100%"><stop stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs><path d="M0 110 C40 115 45 67 85 77 S135 111 170 62 S220 87 255 53 S320 88 355 43 S375 44 400 13 V130 H0Z" fill="url(#fade)"/><path class="trace" d="M0 110 C40 115 45 67 85 77 S135 111 170 62 S220 87 255 53 S320 88 355 43 S375 44 400 13" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
@@ -30,8 +30,8 @@ function render(){
   subtitle='Four sample agents, with status and per-agent totals.';
   content='<div class="grid">'+agents.map(a=>{const x=totals(runs.filter(r=>r.agent===a.id));return card('<div class="avatar" style="color:'+a.color+'">◈</div><h2>'+a.name+'</h2><p class="muted">'+a.role+'</p><span class="badge">'+a.state+'</span><p>'+x.tokens.toLocaleString()+' tokens · '+dollars(x.cents)+'</p><button class="btn" data-agent="'+a.id+'">View runs</button>')}).join('')+'</div>';
  }else if(page==='Runs'){
-  subtitle='Search by title, run ID or status; filter by agent.';
-  content=card('<div class="actions"><input id="query" value="'+esc(query)+'" placeholder="Search runs" aria-label="Search runs"><select id="agent-filter" aria-label="Agent filter"><option value="all">All agents</option>'+agents.map(a=>'<option value="'+a.id+'" '+(selected===a.id?'selected':'')+'>'+a.name+'</option>').join('')+'</select></div><div id="results"></div>');
+  subtitle='Search by title, run ID or status; filter by agent. Import a sanitized run log to replace the sample data in this tab.';
+  content=card('<form id="run-import" class="actions"><label>Run log JSON <input type="file" name="file" accept=".json,application/json" required></label><button class="btn">Import locally</button><button class="btn" type="button" data-reset-log="yes">Reset sample</button></form><p class="muted" id="import-result" role="status">'+esc(logMessage)+'</p><div class="actions"><input id="query" value="'+esc(query)+'" placeholder="Search runs" aria-label="Search runs"><select id="agent-filter" aria-label="Agent filter"><option value="all">All agents</option>'+agents.map(a=>'<option value="'+a.id+'" '+(selected===a.id?'selected':'')+'>'+a.name+'</option>').join('')+'</select></div><div id="results"></div>');
  }else if(page==='Approvals'){
   subtitle='Review sample requests. Decisions are saved only in this browser.';
   const pending=runs.filter(r=>r.status==='Pending');
@@ -44,9 +44,9 @@ function render(){
   content='<div class="grid">'+['Pending','Approved','Rejected','Complete'].map(s=>card('<h2>'+s+'</h2>'+(runs.filter(r=>r.status===s).map(r=>row(r)).join('')||'<p class="muted">No runs</p>'))).join('')+'</div>';
  }else{
   subtitle='Ask about this dashboard. Answers are local summaries, not an AI service.';
-  content=card('<div class="stage"><div class="orb" aria-hidden="true"></div><h2>Workspace assistant</h2><div class="muted">'+esc(reply||'Try “spend”, “tokens”, or “approvals”.')+'</div></div><form id="chat" class="actions"><input name="prompt" aria-label="Ask about the workspace" maxlength="200" required placeholder="Ask about the sample data"><button class="btn">Ask</button></form>');
+  content=card('<div class="stage"><div class="orb" aria-hidden="true"></div><h2>Workspace assistant</h2><div class="muted">'+esc(reply||'Try “spend”, “tokens”, or “approvals”.')+'</div></div><form id="chat" class="actions"><input name="prompt" aria-label="Ask about the workspace" maxlength="200" required placeholder="Ask about the current run data"><button class="btn">Ask</button></form>');
  }
- $('#view').innerHTML='<section class="heading enter"><span class="badge">SAMPLE DATA · LOCAL</span><h1>'+page+'</h1><p>'+subtitle+'</p></section><section class="enter">'+content+'</section>';
+ $('#view').innerHTML='<section class="heading enter"><span class="badge">'+(imported?'IMPORTED DATA':'SAMPLE DATA')+' · LOCAL</span><h1>'+page+'</h1><p>'+subtitle+'</p></section><section class="enter">'+content+'</section>';
  if(page==='Runs') showRuns();
 }
 function showRuns(){const out=$('#results');if(out) out.innerHTML=filterRuns(runs,query,selected).map(r=>row(r)).join('')||'<p class="muted">No matching runs.</p>'}
@@ -56,12 +56,24 @@ document.addEventListener('click',e=>{
  if(color){accent=color;save('relay-accent',color);theme();$('#themes button[data-color="'+color+'"]').focus()}
  if(page)location.hash=page.toLowerCase();
  if(agent){selected=agent;query='';location.hash='runs'}
- if(decision){runs=decide(runs,id,decision);save('relay-decisions',Object.fromEntries(runs.filter(r=>['Approved','Rejected'].includes(r.status)).map(r=>[r.id,r.status])));render();$('#main').focus();$('#notice').textContent='Review '+decision.toLowerCase()}
+ if(b.dataset.resetLog){runs=fixture.map(r=>({...r}));for(const [key,value] of Object.entries(read('relay-decisions',{})))runs=decide(runs,key,value);imported=false;query='';selected='all';reply='';logMessage='Sample data restored.';render();$('#notice').textContent=logMessage;$('#main').focus();}
+ if(decision){runs=decide(runs,id,decision);if(!imported)save('relay-decisions',Object.fromEntries(runs.filter(r=>['Approved','Rejected'].includes(r.status)).map(r=>[r.id,r.status])));render();$('#main').focus();$('#notice').textContent='Review '+decision.toLowerCase()}
 });
 document.addEventListener('input',e=>{if(e.target.id==='query'){query=e.target.value;showRuns()}});
 document.addEventListener('change',e=>{if(e.target.id==='agent-filter'){selected=e.target.value;showRuns()}});
-document.addEventListener('submit',e=>{
+document.addEventListener('submit',async e=>{
  const form=e.target, d=new FormData(form);
+ if(form.id==='run-import'){
+  e.preventDefault();
+  const file=d.get('file');
+  try{
+   if(!file?.name||file.size>MAX_IMPORT_BYTES)throw Error('Choose JSON no larger than 256 KB.');
+   const validated=parseRunLog(await file.text());
+   runs=validated; imported=true; query=''; selected='all'; reply='';
+   logMessage=validated.length+' runs imported locally. Nothing was uploaded.';
+   render();$('#notice').textContent=logMessage;$('#main').focus();
+  }catch(err){logMessage=err.message;const box=$('#import-result');if(box)box.textContent=logMessage;}
+ }
  if(form.id==='budget'){e.preventDefault();const next=Math.round(Number(d.get('cap'))*100);if(!Number.isSafeInteger(next)||next<100||next>10000000)return;cap=next;save('relay-cap',cap);render();$('#main').focus();$('#notice').textContent='Budget saved'}
  if(form.id==='chat'){e.preventDefault();const q=String(d.get('prompt')).toLowerCase(),t=totals(runs);reply=/approv|review/.test(q)?t.pending+' request(s) pending.':/token/.test(q)?t.tokens.toLocaleString()+' tokens recorded.':/budget|spend|cost/.test(q)?dollars(t.cents)+' recorded against a '+dollars(cap)+' cap.':'Ask about spend, tokens, or pending approvals.';render();$('#chat input').focus();$('#notice').textContent=reply}
 });

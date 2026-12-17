@@ -14,6 +14,12 @@ python3 -m http.server 8080
 node --test engine.test.mjs
 ```
 
-## Next milestone
+## Import a run log
 
-Import a validated, sanitized run-event JSON file locally, with clear errors for malformed or duplicate records. Do not add execution, credentials, or external telemetry.
+In **Runs**, pick a sanitized JSON file and select **Import locally**. This replaces the data in the current tab without uploading or persisting the file. Reset sample restores the fixtures. Imported review decisions are temporary. Never include prompts, secrets, or personal data in run titles.
+
+```json
+[{"id":"r-101","agent":"atlas","title":"Summarize sources","tokens":800,"cents":4,"status":"Complete"}]
+```
+
+Allowed agents: atlas, mira, quinn, nova. Allowed statuses: Pending, Approved, Rejected, Complete. Use unique IDs and integer token and cent counts. Limit: 500 runs and 256 KB. Unknown fields are rejected.
