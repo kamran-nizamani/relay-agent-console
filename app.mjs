@@ -8,6 +8,7 @@ const save=(key,value)=>{try{localStorage.setItem(key,JSON.stringify(value))}cat
 let runs=fixture.map(r=>({...r}));
 for(const [id,status] of Object.entries(read('relay-decisions',{}))) runs=decide(runs,id,status);
 let accent=read('relay-accent','Mint'),cap=read('relay-cap',2000),query='',selected='all',reply='',imported=false,logMessage='';
+let importRequest=0;
 const card=(html)=>'<article class="card">'+html+'</article>';
 const ring=(n)=>'<div class="ring" style="--fill:'+Math.min(Math.max(n,0),100)+'%"><b>'+n+'%</b></div>';
 const chart='<svg class="chart" viewBox="0 0 400 130" preserveAspectRatio="none" role="img" aria-label="Illustrative sample activity curve"><defs><linearGradient id="fade" x2="0" y2="100%"><stop stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity=".02"/></linearGradient></defs><path d="M0 110 C40 115 45 67 85 77 S135 111 170 62 S220 87 255 53 S320 88 355 43 S375 44 400 13 V130 H0Z" fill="url(#fade)"/><path class="trace" d="M0 110 C40 115 45 67 85 77 S135 111 170 62 S220 87 255 53 S320 88 355 43 S375 44 400 13" fill="none" stroke="var(--accent)" stroke-width="2" vector-effect="non-scaling-stroke"/></svg>';
@@ -56,7 +57,7 @@ document.addEventListener('click',e=>{
  if(color){accent=color;save('relay-accent',color);theme();$('#themes button[data-color="'+color+'"]').focus()}
  if(page)location.hash=page.toLowerCase();
  if(agent){selected=agent;query='';location.hash='runs'}
- if(b.dataset.resetLog){runs=fixture.map(r=>({...r}));for(const [key,value] of Object.entries(read('relay-decisions',{})))runs=decide(runs,key,value);imported=false;query='';selected='all';reply='';logMessage='Sample data restored.';render();$('#notice').textContent=logMessage;$('#main').focus();}
+ if(b.dataset.resetLog){importRequest++;runs=fixture.map(r=>({...r}));for(const [key,value] of Object.entries(read('relay-decisions',{})))runs=decide(runs,key,value);imported=false;query='';selected='all';reply='';logMessage='Sample data restored.';render();$('#notice').textContent=logMessage;$('#main').focus();}
  if(decision){runs=decide(runs,id,decision);if(!imported)save('relay-decisions',Object.fromEntries(runs.filter(r=>['Approved','Rejected'].includes(r.status)).map(r=>[r.id,r.status])));render();$('#main').focus();$('#notice').textContent='Review '+decision.toLowerCase()}
 });
 document.addEventListener('input',e=>{if(e.target.id==='query'){query=e.target.value;showRuns()}});
@@ -65,14 +66,30 @@ document.addEventListener('submit',async e=>{
  const form=e.target, d=new FormData(form);
  if(form.id==='run-import'){
   e.preventDefault();
+  const request=++importRequest;
   const file=d.get('file');
   try{
    if(!file?.name||file.size>MAX_IMPORT_BYTES)throw Error('Choose JSON no larger than 256 KB.');
-   const validated=parseRunLog(await file.text());
-   runs=validated; imported=true; query=''; selected='all'; reply='';
+   const raw=await file.text();
+   if(request!==importRequest)return;
+   const validated=parseRunLog(raw);
+   runs=validated; imported=true; reply='';
    logMessage=validated.length+' runs imported locally. Nothing was uploaded.';
-   render();$('#notice').textContent=logMessage;$('#main').focus();
-  }catch(err){logMessage=err.message;const box=$('#import-result');if(box)box.textContent=logMessage;}
+   if(current()==='Runs' && form.isConnected){
+    query=''; selected='all'; render(); $('#main').focus();
+   }else if(current()==='Runs'){
+    $('#view .heading .badge').textContent='IMPORTED DATA · LOCAL';
+    $('#import-result').textContent=logMessage;
+    showRuns();
+   }
+   $('#notice').textContent=logMessage;
+  }catch(err){
+   if(request!==importRequest)return;
+   logMessage=err.message;
+   const box=$('#import-result');
+   if(box)box.textContent=logMessage;
+   else $('#notice').textContent=logMessage;
+  }
  }
  if(form.id==='budget'){e.preventDefault();const next=Math.round(Number(d.get('cap'))*100);if(!Number.isSafeInteger(next)||next<100||next>10000000)return;cap=next;save('relay-cap',cap);render();$('#main').focus();$('#notice').textContent='Budget saved'}
  if(form.id==='chat'){e.preventDefault();const q=String(d.get('prompt')).toLowerCase(),t=totals(runs);reply=/approv|review/.test(q)?t.pending+' request(s) pending.':/token/.test(q)?t.tokens.toLocaleString()+' tokens recorded.':/budget|spend|cost/.test(q)?dollars(t.cents)+' recorded against a '+dollars(cap)+' cap.':'Ask about spend, tokens, or pending approvals.';render();$('#chat input').focus();$('#notice').textContent=reply}
