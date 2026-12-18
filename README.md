@@ -25,3 +25,8 @@ In **Runs**, pick a sanitized JSON file and select **Import locally**. This repl
 Allowed agents: atlas, mira, quinn, nova. Allowed statuses: Pending, Approved, Rejected, Complete. Use unique IDs and integer token and cent counts. Limit: 500 runs and 256 KB. Unknown fields are rejected.
 
 If imports overlap, the latest selection wins; resetting the sample data cancels any pending import. An import finishing while you are in another view won’t replace the controls you are using. Open Runs to inspect the new data. The Chat orb settles after one cycle and honors reduced motion.
+
+Run `node --test` to include the import interaction regression tests. The
+interaction tests drive the actual application handlers with controlled file
+reads and minimal DOM doubles, so race outcomes do not depend on timing.
+They do not replace a real browser accessibility or layout check.
