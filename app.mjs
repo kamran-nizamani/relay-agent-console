@@ -25,8 +25,11 @@ function render(){
  $('#nav').innerHTML=Object.entries(views).map(([name,icon])=>'<button data-page="'+name+'" '+(page===name?'aria-current="page"':'')+'><span aria-hidden="true">'+icon+'</span>'+name+'</button>').join('');
  let content,subtitle;
  if(page==='Overview'){
-  subtitle='Monitor agent activity and spend from one workspace.';
-  content='<div class="stack"><div class="grid">'+[['Agents online',agents.filter(a=>a.state==='Running').length],['Total tokens',t.tokens.toLocaleString()],['Recorded spend',dollars(t.cents)],['Pending reviews',t.pending]].map(([l,n])=>card('<div class="micro">'+l+'</div><strong class="metric">'+n+'</strong>')).join('')+'</div><div class="grid two">'+card('<h2>Activity pulse</h2><div class="micro">Sample trend</div>'+chart)+card('<h2>Budget used</h2>'+ring(p)+'<div class="muted">'+dollars(t.cents)+' of '+dollars(cap)+'</div>')+'</div>'+card('<h2>Recent runs</h2>'+runs.slice(0,3).map(r=>row(r)).join(''))+'</div>';
+  subtitle=imported?'Review recorded activity and spend from this run log.':'Explore sample agent activity and spend.';
+  const agentMetric=imported
+   ? ['Agents in this log',new Set(runs.map(r=>r.agent)).size]
+   : ['Sample agents marked running',agents.filter(a=>a.state==='Running').length];
+  content='<div class="stack"><div class="grid">'+[agentMetric,['Total tokens',t.tokens.toLocaleString()],['Recorded spend',dollars(t.cents)],['Pending reviews',t.pending]].map(([l,n])=>card('<div class="micro">'+l+'</div><strong class="metric">'+n+'</strong>')).join('')+'</div><div class="grid two">'+card('<h2>Activity pulse</h2><div class="micro">Sample trend</div>'+chart)+card('<h2>Budget used</h2>'+ring(p)+'<div class="muted">'+dollars(t.cents)+' of '+dollars(cap)+'</div>')+'</div>'+card('<h2>Recent runs</h2>'+runs.slice(0,3).map(r=>row(r)).join(''))+'</div>';
  }else if(page==='Agents'){
   subtitle='Four sample agents, with status and per-agent totals.';
   content='<div class="grid">'+agents.map(a=>{const x=totals(runs.filter(r=>r.agent===a.id));return card('<div class="avatar" style="color:'+a.color+'">◈</div><h2>'+a.name+'</h2><p class="muted">'+a.role+'</p><span class="badge">'+a.state+'</span><p>'+x.tokens.toLocaleString()+' tokens · '+dollars(x.cents)+'</p><button class="btn" data-agent="'+a.id+'">View runs</button>')}).join('')+'</div>';
@@ -34,7 +37,7 @@ function render(){
   subtitle='Search by title, run ID or status; filter by agent. Import a sanitized run log to replace the sample data in this tab.';
   content=card('<form id="run-import" class="actions"><label>Run log JSON <input type="file" name="file" accept=".json,application/json" required></label><button class="btn">Import locally</button><button class="btn" type="button" data-reset-log="yes">Reset sample</button></form><p class="muted" id="import-result" role="status">'+esc(logMessage)+'</p><div class="actions"><input id="query" value="'+esc(query)+'" placeholder="Search runs" aria-label="Search runs"><select id="agent-filter" aria-label="Agent filter"><option value="all">All agents</option>'+agents.map(a=>'<option value="'+a.id+'" '+(selected===a.id?'selected':'')+'>'+a.name+'</option>').join('')+'</select></div><div id="results"></div>');
  }else if(page==='Approvals'){
-  subtitle='Review sample requests. Decisions are saved only in this browser.';
+  subtitle=imported?'Review imported requests. Decisions are temporary in this tab.':'Review sample requests. Decisions are saved only in this browser.';
   const pending=runs.filter(r=>r.status==='Pending');
   content=card('<h2>Review queue · '+pending.length+'</h2>'+ (pending.map(r=>row(r,'<button class="btn" data-id="'+r.id+'" data-decision="Approved">Approve</button><button class="btn" data-id="'+r.id+'" data-decision="Rejected">Reject</button>')).join('')||'<p class="muted">No reviews waiting.</p>')+'<h2>Decisions</h2>'+(runs.filter(r=>['Approved','Rejected'].includes(r.status)).map(r=>row(r)).join('')||'<p class="muted">No decisions yet.</p>'));
  }else if(page==='Budgets'){

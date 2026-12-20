@@ -13,10 +13,10 @@ const payload = id => JSON.stringify([
 // This harness runs the actual app submit, reset and hash handlers against
 // minimal DOM doubles. It controls read order without timing sleeps.
 test('run import ordering and reset', async t => {
- const originals = new Map(['document','location','FormData','addEventListener'].map(
+ const originals = new Map(['document','location','FormData','addEventListener','localStorage'].map(
   key => [key,Object.getOwnPropertyDescriptor(globalThis,key)],
  ));
- const handlers = new Map(), elements = new Map();
+ const handlers = new Map(), elements = new Map(), storage = new Map();
  const element = selector => {
   if(!elements.has(selector)) elements.set(selector, {innerHTML:'',textContent:'',focus(){}});
   return elements.get(selector);
@@ -25,6 +25,7 @@ test('run import ordering and reset', async t => {
   document:{querySelector: element, documentElement:{style:{setProperty(){}}},
    addEventListener(name, handler){handlers.set(name,handler);}},
   location:{hash:'#runs'},
+  localStorage:{getItem:key=>storage.get(key)??null,setItem:(key,value)=>storage.set(key,value)},
   FormData:class {constructor(form) {this.form = form;} get(name) {return this.form[name];}},
   addEventListener(name, handler){handlers.set(name,handler);},
  };
@@ -67,4 +68,45 @@ test('run import ordering and reset', async t => {
   assert.match(element('#view').innerHTML,/SAMPLE DATA/);
   assert.doesNotMatch(output(), /arrived-after-reset/);
  });
+
+ await t.test('import overview counts distinct agents represented, not liveness', async () => {
+  const go = page => { location.hash = '#' + page; handlers.get('hashchange')(); };
+  go('overview');
+  assert.match(element('#view').innerHTML,/Sample agents marked running<\/div><strong class="metric">2</);
+  go('runs');
+  await submit({name:'run.json',size:256,text:async()=>JSON.stringify([
+   {id:'qa-1',agent:'mira',title:'Check report totals',tokens:50,cents:7,status:'Pending'},
+   {id:'qa-2',agent:'mira',title:'Check table labels',tokens:2,cents:1,status:'Complete'},
+  ])});
+  go('overview');
+  const html = element('#view').innerHTML;
+  assert.match(html,/Agents in this log<\/div><strong class="metric">1</);
+  assert.match(html,/Total tokens<\/div><strong class="metric">52</);
+  assert.match(html,/Recorded spend<\/div><strong class="metric">\$0\.08</);
+  assert.match(html,/Pending reviews<\/div><strong class="metric">1</);
+  assert.doesNotMatch(html,/Agents online|Sample agents marked running/);
+ });
+
+ await t.test('approval subtitle distinguishes temporary imported decisions from saved sample decisions', async () => {
+  const go = page => { location.hash = '#' + page; handlers.get('hashchange')(); };
+  const click = dataset => handlers.get('click')({target:{closest:()=>({dataset})}});
+  go('runs');
+  await submit({name:'decisions.json',size:150,text:async()=>JSON.stringify([
+   {id:'approval-1',agent:'mira',title:'Check report totals',tokens:50,cents:7,status:'Pending'},
+  ])});
+  go('approvals');
+  assert.match(element('#view').innerHTML,/Review imported requests\. Decisions are temporary in this tab\./);
+  storage.set('relay-decisions','{"R-1040":"Rejected"}');
+  click({id:'approval-1',decision:'Approved'});
+  assert.match(element('#view').innerHTML,/Review queue · 0/);
+  assert.match(element('#view').innerHTML,/Approved/);
+  assert.equal(storage.get('relay-decisions'),'{"R-1040":"Rejected"}');
+  go('runs');
+  reset();
+  go('approvals');
+  assert.match(element('#view').innerHTML,/Review sample requests\. Decisions are saved only in this browser\./);
+  assert.doesNotMatch(element('#view').innerHTML,/approval-1|temporary in this tab/);
+  assert.match(element('#view').innerHTML,/R-1040[\s\S]+Rejected/);
+ });
+
 });
