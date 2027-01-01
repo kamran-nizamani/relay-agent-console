@@ -109,4 +109,66 @@ test('run import ordering and reset', async t => {
   assert.match(element('#view').innerHTML,/R-1040[\s\S]+Rejected/);
  });
 
+ await t.test('a completed import cannot redirect a visible approval to a different run with the same ID', async () => {
+  const go = page => { location.hash = '#' + page; handlers.get('hashchange')(); };
+  const click = dataset => handlers.get('click')({target:{closest:()=>({dataset})}});
+  go('runs');
+  storage.set('relay-decisions','{}');
+  reset();
+  const slow = pendingFile(), request = submit(slow.file);
+  go('approvals');
+  assert.match(element('#view').innerHTML,/Review proposed report changes/);
+  slow.resolve(JSON.stringify([
+   {id:'R-1040',agent:'mira',title:'Completely different imported request',tokens:999,cents:1,status:'Pending'},
+  ]));
+  await request;
+  assert.match(element('#view').innerHTML,/SAMPLE DATA/);
+  const oldView = element('#view').innerHTML;
+  click({id:'R-1040',decision:'Approved'});
+  assert.match(oldView,/Review proposed report changes/);
+  assert.match(element('#view').innerHTML,/Review proposed report changes[\s\S]+Approved/);
+  assert.doesNotMatch(element('#view').innerHTML,/Completely different imported request/);
+  assert.equal(storage.get('relay-decisions'),'{"R-1040":"Approved"}');
+  assert.equal(element('#import-ready').hidden,false);
+  go('runs');
+  assert.match(output(),/Completely different imported request[\s\S]+Pending/);
+  assert.match(element('#view').innerHTML,/IMPORTED DATA/);
+  assert.equal(element('#import-ready').hidden,true);
+  go('approvals');
+  assert.match(element('#view').innerHTML,/Review queue · 1/);
+ });
+
+ await t.test('staged import leaves another view intact until Runs is rendered', async () => {
+  const go = page => { location.hash = '#' + page; handlers.get('hashchange')(); };
+  go('runs');
+  reset();
+  const slow = pendingFile(), request = submit(slow.file);
+  go('budgets');
+  const original = element('#view').innerHTML;
+  slow.resolve(payload('ready-later')); await request;
+  assert.equal(element('#view').innerHTML,original);
+  assert.match(element('#import-ready').textContent,/Return to Runs/);
+  go('board');
+  assert.match(element('#view').innerHTML,/SAMPLE DATA/);
+  assert.doesNotMatch(element('#view').innerHTML,/ready-later/);
+  go('runs');
+  assert.match(output(),/ready-later/);
+  assert.equal(element('#import-ready').hidden,true);
+ });
+
+ await t.test('hash change before rendering cannot apply an import under stale controls', async () => {
+  const go = page => { location.hash = '#' + page; handlers.get('hashchange')(); };
+  go('runs');
+  reset();
+  const slow = pendingFile(), request = submit(slow.file);
+  go('approvals');
+  location.hash='#runs'; // browser has not delivered hashchange yet
+  slow.resolve(payload('hash-race')); await request;
+  assert.match(element('#view').innerHTML,/SAMPLE DATA[\s\S]+Approvals/);
+  assert.equal(element('#import-ready').hidden,false);
+  handlers.get('hashchange')();
+  assert.match(output(),/hash-race/);
+  assert.equal(element('#import-ready').hidden,true);
+ });
+
 });
